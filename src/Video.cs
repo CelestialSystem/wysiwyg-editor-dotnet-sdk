@@ -46,5 +46,15 @@ namespace FroalaEditor
         {
             File.Delete(filePath);
         }
+
+        /// <summary>
+        /// Delete a video from disk, only if it is in the given upload folder.
+        /// </summary>
+        /// <param name="filePath">The link Upload returned.</param>
+        /// <param name="folder">The folder passed to Upload.</param>
+        public static void Delete(string filePath, string folder)
+        {
+            File.Delete(filePath, folder);
+        }
     }
 }

@@ -1,6 +1,8 @@
 ﻿using ImageMagick;
 using System;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 #if netcore
 using Microsoft.AspNetCore.Http;
 #else
@@ -115,10 +117,13 @@ namespace FroalaEditor
             // Check if the file is valid.
             if (options.Validation != null && !options.Validation.Check(serverPath, file.ContentType))
             {
-                // Bug Fixes in File.cs #2
-                // https://github.com/froala/wysiwyg-editor-dotnet-sdk/issues/2
-                // Delete "link"
-                Delete(link);
+                // Remove the saved file by the path it was written to. Delete()
+                // takes a link relative to wwwroot, which "link" isn't on
+                // ASP.NET Core, so the file used to stay on disk.
+                if (System.IO.File.Exists(serverPath))
+                {
+                    System.IO.File.Delete(serverPath);
+                }
                 throw new Exception("File does not meet the validation.");
             }
 
@@ -150,10 +155,20 @@ namespace FroalaEditor
         {
             if (options is ImageOptions && ((ImageOptions)options).ResizeGeometry != null)
             {
-                // Resize file and save it..
-                MagickImage image = new MagickImage(fileStream);
-                image.Resize(((ImageOptions)options).ResizeGeometry);
-                image.Write(filePath);
+                // Resize file and save it. An animated GIF is read as a
+                // collection and resized frame by frame, so it stays animated.
+                using (MagickImageCollection images = new MagickImageCollection(fileStream))
+                {
+                    if (images.Count > 1)
+                    {
+                        images.Coalesce();
+                    }
+                    foreach (IMagickImage<ushort> image in images)
+                    {
+                        image.Resize(((ImageOptions)options).ResizeGeometry);
+                    }
+                    images.Write(filePath);
+                }
             }
             else
             {
@@ -165,18 +180,80 @@ namespace FroalaEditor
             }
         }
 
+        // How Upload names files: 40 hex characters and the extension.
+        private static readonly Regex UploadName = new Regex("^[0-9a-f]{40}\\.[^./]*$");
+
         /// <summary>
-        /// Delete a file from disk.
+        /// Delete a file from disk, only if it is named the way uploads are.
+        /// Prefer Delete(filePath, folder), which also checks the folder.
         /// </summary>
-        /// <param name="src">Server file path.</param>
+        /// <param name="filePath">The link Upload returned, such as "uploads/name.png".</param>
         public static void Delete(string filePath)
         {
+            string relative = SafeRelativePath(filePath);
+            if (relative == null || !UploadName.IsMatch(relative.Substring(relative.LastIndexOf('/') + 1)))
+            {
+                return;
+            }
+            DeleteRelative(relative);
+        }
+
+        /// <summary>
+        /// Delete a file from disk, only if it is in the given upload folder.
+        /// Anything else, including paths with "." or ".." segments, is left alone.
+        /// </summary>
+        /// <param name="filePath">The link Upload returned, such as "uploads/name.png".</param>
+        /// <param name="folder">The folder passed to Upload, such as "wwwroot/uploads/" or "/Public/".</param>
+        public static void Delete(string filePath, string folder)
+        {
+            string relative = SafeRelativePath(filePath);
+            string prefix = SafeRelativePath(folder);
+            if (relative == null || prefix == null)
+            {
+                return;
+            }
 #if netcore
-            filePath = "wwwroot/" + filePath;
-#else
-            filePath = File.GetAbsoluteServerPath(filePath);
+            // Links are relative to wwwroot, which the upload folder includes.
+            if (prefix.StartsWith("wwwroot/", StringComparison.Ordinal))
+            {
+                prefix = prefix.Substring("wwwroot/".Length);
+            }
 #endif
-            // Will throw an exception if an error occurs.
+            if (!prefix.EndsWith("/", StringComparison.Ordinal))
+            {
+                prefix += "/";
+            }
+            if (!relative.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return;
+            }
+            DeleteRelative(relative);
+        }
+
+        // The path without leading slashes, or null if it could point anywhere
+        // but where it says: backslashes, a drive or scheme, or "." and ".." segments.
+        private static string SafeRelativePath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path.Contains("\\") || path.Contains(":"))
+            {
+                return null;
+            }
+            string relative = path.TrimStart('/');
+            string[] segments = relative.TrimEnd('/').Split('/');
+            if (relative.Length == 0 || segments.Any(segment => segment.Length == 0 || segment == "." || segment == ".."))
+            {
+                return null;
+            }
+            return relative;
+        }
+
+        private static void DeleteRelative(string relative)
+        {
+#if netcore
+            string filePath = "wwwroot/" + relative;
+#else
+            string filePath = File.GetAbsoluteServerPath("~/" + relative);
+#endif
             if (System.IO.File.Exists(filePath))
             {
                 System.IO.File.Delete(filePath);

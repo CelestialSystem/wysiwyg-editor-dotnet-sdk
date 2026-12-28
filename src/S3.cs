@@ -42,7 +42,7 @@ namespace FroalaEditor
             string accessKey = config.AccessKey;
             string secretKey = config.SecretKey;
 
-            string dateString = DateTime.Now.ToString("yyyyMMdd");
+            string dateString = DateTime.UtcNow.ToString("yyyyMMdd");
 
             string credential = string.Join("/", new string[] { accessKey, dateString, region, "s3/aws4_request" });
             string xAmzDate = dateString + "T000000Z";
@@ -51,7 +51,7 @@ namespace FroalaEditor
             object policy = new
             {
                 // Expiration s3 image signature #11
-                expiration = DateTime.Now.AddMinutes(expirationInMinutes).ToString(@"yyyy-MM-dd\THH:mm:ss.000\Z"),
+                expiration = DateTime.UtcNow.AddMinutes(expirationInMinutes).ToString(@"yyyy-MM-dd\THH:mm:ss.000\Z"),
                 conditions = new object[]
                 {
                     new {bucket = bucket},

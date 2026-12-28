@@ -48,6 +48,16 @@ namespace FroalaEditor
         }
 
         /// <summary>
+        /// Delete an image from disk, only if it is in the given upload folder.
+        /// </summary>
+        /// <param name="filePath">The link Upload returned.</param>
+        /// <param name="folder">The folder passed to Upload.</param>
+        public static void Delete(string filePath, string folder)
+        {
+            File.Delete(filePath, folder);
+        }
+
+        /// <summary>
         /// List images from disk.
         /// </summary>
         /// <param name="folderPath">Server folder path.</param>

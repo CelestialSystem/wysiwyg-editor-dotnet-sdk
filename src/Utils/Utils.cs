@@ -46,8 +46,15 @@ namespace FroalaEditor
         /// <returns>Unique sha1 string</returns>
         public static string GenerateUniqueString()
         {
-            long milliseconds = DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond;
-            return SHA1HashStringForUTF8String(milliseconds.ToString());
+            // 20 random bytes as 40 hex characters, the same shape as before.
+            // The name came from the current millisecond, so two uploads in the
+            // same millisecond got the same name and one replaced the other.
+            byte[] bytes = new byte[20];
+            using (RandomNumberGenerator random = RandomNumberGenerator.Create())
+            {
+                random.GetBytes(bytes);
+            }
+            return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
         }
 
         /// <summary>

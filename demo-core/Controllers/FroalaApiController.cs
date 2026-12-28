@@ -152,7 +152,7 @@ namespace demo.Controllers
         {
             try
             {
-                FroalaEditor.File.Delete(HttpContext.Request.Form["src"]);
+                FroalaEditor.File.Delete(HttpContext.Request.Form["src"], "wwwroot/uploads/");
                 return Json(true);
             }
             catch (Exception e)
@@ -165,7 +165,7 @@ namespace demo.Controllers
         {
             try
             {
-                FroalaEditor.Video.Delete(HttpContext.Request.Form["src"]);
+                FroalaEditor.Video.Delete(HttpContext.Request.Form["src"], "wwwroot/uploads/");
                 return Json(true);
             }
             catch (Exception e)
@@ -179,7 +179,7 @@ namespace demo.Controllers
         {
             try
             {
-                FroalaEditor.Image.Delete(HttpContext.Request.Form["src"]);
+                FroalaEditor.Image.Delete(HttpContext.Request.Form["src"], "wwwroot/uploads/");
                 return Json(true);
             }
             catch (Exception e)

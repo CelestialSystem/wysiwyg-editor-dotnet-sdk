@@ -89,6 +89,30 @@ namespace FroalaEditorSDK.Tests
                 Image.Upload(Multipart("file", "notes.txt", "text/plain", new byte[] { 1, 2, 3 }), "wwwroot/uploads/"));
 
             Assert.Equal("File does not meet the validation.", error.Message);
+            Assert.Empty(Directory.GetFiles(Path.Combine(root, "wwwroot", "uploads")));
+        }
+
+        [Fact]
+        public void ResizingAnAnimatedGifKeepsEveryFrame()
+        {
+            byte[] gif;
+            using (var frames = new MagickImageCollection())
+            {
+                foreach (var color in new[] { MagickColors.Red, MagickColors.Green, MagickColors.Blue })
+                {
+                    var frame = new MagickImage(color, 40, 20);
+                    frame.AnimationDelay = 10;
+                    frames.Add(frame);
+                }
+                gif = frames.ToByteArray(MagickFormat.Gif);
+            }
+            var options = new ImageOptions { ResizeGeometry = new MagickGeometry(10, 10) };
+
+            string link = Link(Image.Upload(Multipart("file", "anim.gif", "image/gif", gif), "wwwroot/uploads/", options));
+
+            using var saved = new MagickImageCollection(Path.Combine(root, "wwwroot", link));
+            Assert.Equal(3, saved.Count);
+            Assert.All(saved, frame => Assert.Equal(10u, frame.Width));
         }
 
         [Fact]
@@ -116,6 +140,44 @@ namespace FroalaEditorSDK.Tests
             Image.Delete(link);
 
             Assert.False(System.IO.File.Exists(Path.Combine(root, "wwwroot", link)));
+        }
+
+        [Fact]
+        public void DeleteLeavesFilesOutsideTheUploadFolderAlone()
+        {
+            string secret = Path.Combine(root, "secret.png");
+            System.IO.File.WriteAllBytes(secret, Png(2, 2));
+            string other = Path.Combine(root, "wwwroot", "other.png");
+            System.IO.File.WriteAllBytes(other, Png(2, 2));
+
+            Image.Delete("../secret.png");
+            Image.Delete("uploads/../../secret.png", "wwwroot/uploads/");
+            Image.Delete("other.png", "wwwroot/uploads/");
+            Image.Delete("other.png");
+
+            Assert.True(System.IO.File.Exists(secret));
+            Assert.True(System.IO.File.Exists(other));
+        }
+
+        [Fact]
+        public void DeleteWithAFolderRemovesAFileInsideIt()
+        {
+            string link = Link(Image.Upload(Multipart("file", "photo.png", "image/png", Png(4, 4)), "wwwroot/uploads/"));
+
+            Image.Delete("/" + link, "wwwroot/uploads/");
+
+            Assert.False(System.IO.File.Exists(Path.Combine(root, "wwwroot", link)));
+        }
+
+        [Fact]
+        public void UploadsInQuickSuccessionGetDifferentNames()
+        {
+            var links = Enumerable.Range(0, 20)
+                .Select(i => Link(FroalaEditor.File.Upload(Multipart("file", "n.txt", "text/plain", new byte[] { (byte)i }), "wwwroot/uploads/")))
+                .ToList();
+
+            Assert.Equal(20, links.Distinct().Count());
+            Assert.All(links, l => Assert.Matches("^uploads/[0-9a-f]{40}\\.txt$", l));
         }
 
         [Fact]
@@ -162,6 +224,30 @@ namespace FroalaEditorSDK.Tests
             string policy = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String((string)parameters["policy"]));
             Assert.Contains("\"bucket\":\"bucket\"", policy);
             Assert.Contains("\"acl\":\"public-read\"", policy);
+        }
+
+        private static string Policy(S3Config config)
+        {
+            var parameters = (Dictionary<string, object>)((Dictionary<string, object>)S3.GetHash(config))["params"];
+            return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String((string)parameters["policy"]));
+        }
+
+        [Fact]
+        public void S3PolicyWritesTheKeyPrefixAsJsonRequiresOnly()
+        {
+            string policy = Policy(new S3Config { Bucket = "b", Region = "eu-west-1", KeyStart = "up+a&b<\u00e9>/", AccessKey = "a", SecretKey = "s" });
+
+            Assert.Contains("[\"starts-with\",\"$key\",\"up+a&b<\u00e9>/\"]", policy);
+        }
+
+        [Fact]
+        public void S3PolicyExpiresInUtc()
+        {
+            string policy = Policy(new S3Config { Bucket = "b", Region = "eu-west-1", KeyStart = "u/", AccessKey = "a", SecretKey = "s", Expiration = "5" });
+
+            string expiration = System.Text.RegularExpressions.Regex.Match(policy, "\"expiration\":\"([^\"]+)\"").Groups[1].Value;
+            DateTime expires = DateTime.Parse(expiration, null, System.Globalization.DateTimeStyles.AdjustToUniversal);
+            Assert.InRange(expires, DateTime.UtcNow.AddMinutes(4), DateTime.UtcNow.AddMinutes(6));
         }
     }
 }
