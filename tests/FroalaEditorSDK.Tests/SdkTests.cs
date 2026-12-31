@@ -115,6 +115,32 @@ namespace FroalaEditorSDK.Tests
             Assert.All(saved, frame => Assert.Equal(10u, frame.Width));
         }
 
+        [Theory]
+        [InlineData("anim.png")]
+        [InlineData("anim.jpg")]
+        public void ResizingAnAnimatedGifSavedUnderAnotherExtensionWritesOneFile(string name)
+        {
+            byte[] gif;
+            using (var frames = new MagickImageCollection())
+            {
+                foreach (var color in new[] { MagickColors.Red, MagickColors.Green, MagickColors.Blue })
+                {
+                    var frame = new MagickImage(color, 40, 20);
+                    frame.AnimationDelay = 10;
+                    frames.Add(frame);
+                }
+                gif = frames.ToByteArray(MagickFormat.Gif);
+            }
+            var options = new ImageOptions { ResizeGeometry = new MagickGeometry(10, 10) };
+
+            string link = Link(Image.Upload(Multipart("file", name, "image/png", gif), "wwwroot/uploads/", options));
+
+            Assert.True(System.IO.File.Exists(Path.Combine(root, "wwwroot", link)));
+            Assert.Single(Directory.GetFiles(Path.Combine(root, "wwwroot", "uploads")));
+            using var saved = new MagickImage(Path.Combine(root, "wwwroot", link));
+            Assert.Equal(10u, saved.Width);
+        }
+
         [Fact]
         public void UploadWithTheWrongFieldNameIsRejected()
         {

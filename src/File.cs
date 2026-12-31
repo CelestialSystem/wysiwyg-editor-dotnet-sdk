@@ -155,19 +155,33 @@ namespace FroalaEditor
         {
             if (options is ImageOptions && ((ImageOptions)options).ResizeGeometry != null)
             {
-                // Resize file and save it. An animated GIF is read as a
+                // Resize file and save it. A file saved as .gif is read as a
                 // collection and resized frame by frame, so it stays animated.
-                using (MagickImageCollection images = new MagickImageCollection(fileStream))
+                // Any other extension gets the first frame only: formats like
+                // PNG and JPEG hold one frame, and writing several would split
+                // them into name-0.png, name-1.png and leave the link empty.
+                if (string.Equals(Path.GetExtension(filePath), ".gif", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (images.Count > 1)
+                    using (MagickImageCollection images = new MagickImageCollection(fileStream))
                     {
-                        images.Coalesce();
+                        if (images.Count > 1)
+                        {
+                            images.Coalesce();
+                        }
+                        foreach (IMagickImage<ushort> image in images)
+                        {
+                            image.Resize(((ImageOptions)options).ResizeGeometry);
+                        }
+                        images.Write(filePath);
                     }
-                    foreach (IMagickImage<ushort> image in images)
+                }
+                else
+                {
+                    using (MagickImage image = new MagickImage(fileStream))
                     {
                         image.Resize(((ImageOptions)options).ResizeGeometry);
+                        image.Write(filePath);
                     }
-                    images.Write(filePath);
                 }
             }
             else
@@ -252,7 +266,9 @@ namespace FroalaEditor
 #if netcore
             string filePath = "wwwroot/" + relative;
 #else
-            string filePath = File.GetAbsoluteServerPath("~/" + relative);
+            // Map it the way Upload does, from the site root, so an app under
+            // a sub-path (/myapp/Public/...) finds the file it saved.
+            string filePath = File.GetAbsoluteServerPath("/" + relative);
 #endif
             if (System.IO.File.Exists(filePath))
             {
